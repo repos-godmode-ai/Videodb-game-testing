@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Callable, List, Optional, Tuple
 
@@ -93,15 +94,17 @@ def analyze_board_video(
     log(f"Uploaded video `{vid}`. Starting visual scene index…")
 
     try:
-        length = float(getattr(video, "length", None) or 12.0)
+        length_sec = float(getattr(video, "length", None) or 12.0)
     except (TypeError, ValueError):
-        length = 12.0
+        length_sec = 12.0
 
-    window = max(min(length, 20.0), 4.0)
+    # VideoDB requires `time` in extraction_config to be a positive integer (not float).
+    # Cover the full clip in one window when possible (good for a single board shot).
+    window = max(1, min(int(math.ceil(length_sec)), 600))
     batch_config = {
         "type": "time",
         "value": window,
-        "frame_count": 3,
+        "frame_count": int(min(3, max(1, window))),  # sane cap for very short clips
         "select_frames": ["first", "middle", "last"],
     }
 

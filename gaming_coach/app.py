@@ -17,6 +17,10 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from videodb_env import load_dotenv_if_available, resolve_api_key
+
+load_dotenv_if_available()
+
 import streamlit as st
 
 from gaming_coach.ttt_logic import best_move_for_board, board_to_rows
@@ -24,13 +28,7 @@ from gaming_coach.videodb_ttt import analyze_board_video
 
 
 def _load_api_key() -> str:
-    try:
-        v = st.secrets.get("VIDEODB_API_KEY", "")
-        if isinstance(v, str) and v.strip():
-            return v.strip()
-    except Exception:
-        pass
-    return os.environ.get("VIDEODB_API_KEY", "").strip()
+    return resolve_api_key(secrets_get=st.secrets.get)
 
 
 def _render_board(board: str) -> None:
@@ -60,11 +58,20 @@ st.markdown(
 - **`index_visuals`** — time-based frame sampling + a strict prompt so each segment describes the board  
 - **`get_scene_index`** — read back indexed scene text (and optional **semantic search** as fallback)  
 - Optional **stream / player** links for the uploaded clip  
+
+**Agent setup (optional):** install [VideoDB Skills](https://github.com/video-db/skills) with `npx skills add video-db/skills`, then run **`/videodb setup`** in Claude Code or ask your agent to **set up VideoDB**. Get a key from the [VideoDB console](https://console.videodb.io/). This app reads **`VIDEO_DB_API_KEY`** (same as Skills / `videodb.connect()`) or legacy **`VIDEODB_API_KEY`**.
 """
 )
 
-api_key = st.sidebar.text_input("VideoDB API key", value=_load_api_key(), type="password")
-st.sidebar.markdown("[Console](https://console.videodb.io/) · [Docs](https://docs.videodb.io/)")
+api_key = st.sidebar.text_input(
+    "VideoDB API key (optional if VIDEO_DB_API_KEY is set)",
+    value=_load_api_key(),
+    type="password",
+    help="Paste sk-… here, or export VIDEO_DB_API_KEY / add it to .env (VideoDB Skills).",
+)
+st.sidebar.markdown(
+    "[Console](https://console.videodb.io/) · [Docs](https://docs.videodb.io/) · [Skills](https://github.com/video-db/skills)"
+)
 
 tab_video, tab_manual = st.tabs(["Analyze video", "Manual board (no VideoDB)"])
 
@@ -107,8 +114,13 @@ with tab_video:
     url = st.text_input("Or public video URL (optional)", placeholder="https://…")
 
     if st.button("2 · Run VideoDB (upload + visual index)", type="primary", key="vd_go"):
-        if not api_key.strip():
-            st.error("Add your VideoDB API key in the sidebar.")
+        resolved_key = resolve_api_key(explicit=api_key, secrets_get=st.secrets.get)
+        if not resolved_key:
+            st.error(
+                "No API key found. Paste **sk-…** in the sidebar, or set **`VIDEO_DB_API_KEY`** "
+                "(recommended — matches [VideoDB Skills](https://github.com/video-db/skills) and `videodb.connect()`), "
+                "or legacy **`VIDEODB_API_KEY`** in your shell / `.env` / `.streamlit/secrets.toml`."
+            )
         elif not up and not url.strip():
             st.error("Upload a file or paste a URL.")
         else:
@@ -127,14 +139,14 @@ with tab_video:
                     os.close(fd)
                     bar.progress(0.15)
                     result = analyze_board_video(
-                        api_key.strip(),
+                        resolved_key,
                         file_path=tmp_path,
                         on_status=on_status,
                     )
                 else:
                     bar.progress(0.15)
                     result = analyze_board_video(
-                        api_key.strip(),
+                        resolved_key,
                         url=url.strip(),
                         on_status=on_status,
                     )

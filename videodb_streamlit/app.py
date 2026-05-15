@@ -5,6 +5,16 @@ Streamlit UI: enter a VideoDB API key in the browser and verify it via REST.
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parent.parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from videodb_env import load_dotenv_if_available, resolve_api_key
+
+load_dotenv_if_available()
 
 import requests
 import streamlit as st
@@ -30,26 +40,21 @@ def get_json(path: str, api_key: str) -> tuple[int, dict | list | str]:
 
 
 def load_default_key() -> str:
-    try:
-        v = st.secrets.get("VIDEODB_API_KEY", "")
-        if isinstance(v, str) and v.strip():
-            return v.strip()
-    except Exception:
-        pass
-    return os.environ.get("VIDEODB_API_KEY", "").strip()
+    return resolve_api_key(secrets_get=st.secrets.get)
 
 
 st.set_page_config(page_title="VideoDB demo", layout="wide", initial_sidebar_state="collapsed")
 
 st.title("VideoDB API check")
 st.caption(
-    "Paste your API key below and tap **Test connection**. "
-    "[VideoDB console](https://console.videodb.io/)"
+    "Paste your key or use **VIDEO_DB_API_KEY** in `.env` / shell (same as "
+    "[VideoDB Skills](https://github.com/video-db/skills) and `videodb.connect()`). "
+    "[Console](https://console.videodb.io/) · [Docs](https://docs.videodb.io/)"
 )
 
 st.info(
-    "**Privacy:** this page runs on whatever machine hosts Streamlit. "
-    "Your key is used only to call VideoDB from that host and is not written into this repo."
+    "**Agent setup:** `npx skills add video-db/skills` then `/videodb setup` (Claude Code) or ask your agent to set up VideoDB. "
+    "Keys from [console.videodb.io](https://console.videodb.io/) use env name **`VIDEO_DB_API_KEY`**."
 )
 
 default_key = load_default_key()
@@ -62,15 +67,18 @@ with st.form("videodb_key_form", clear_on_submit=False):
         value=default_key,
         type="default" if show_key else "password",
         placeholder="sk-…",
-        help="Paste from the console. Optional: set VIDEODB_API_KEY in .streamlit/secrets.toml on the server.",
+        help="Optional if VIDEO_DB_API_KEY or VIDEODB_API_KEY is set in the environment or .streamlit/secrets.toml.",
     )
 
     submitted = st.form_submit_button("Test connection", type="primary", use_container_width=True)
 
 if submitted:
-    key = (api_key or "").strip()
+    key = resolve_api_key(explicit=api_key, secrets_get=st.secrets.get)
     if not key:
-        st.warning("Enter your API key first, then tap **Test connection** again.")
+        st.warning(
+            "Enter your API key above, or set **VIDEO_DB_API_KEY** (recommended) or **VIDEODB_API_KEY** "
+            "in your environment / `.env` / `.streamlit/secrets.toml`."
+        )
     else:
         with st.spinner("Calling VideoDB…"):
             status_u, user_body = get_json("/user", key)
@@ -102,5 +110,6 @@ if submitted:
 st.divider()
 st.markdown(
     "**Docs:** [docs.videodb.io](https://docs.videodb.io/) · "
-    "**Tunnel (phone):** run `scripts/start_with_cloudflare_tunnel.sh` on your computer."
+    "**Skills:** [github.com/video-db/skills](https://github.com/video-db/skills) · "
+    "Do **not** commit real keys; use `.streamlit/secrets.toml` locally (gitignored)."
 )

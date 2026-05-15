@@ -1,66 +1,137 @@
 # Videodb-game-testing
 
-## VideoDB Streamlit demo
-
-Small web UI: paste your VideoDB API key in the page, tap **Test connection**, and see **`GET /user`** and **`GET /collection`** results.
-
-### Install
-
-```bash
-pip install -r requirements.txt
-```
-
-### Run on your computer (browser on same machine)
-
-```bash
-python3 -m streamlit run videodb_streamlit/app.py
-```
-
-Streamlit reads `.streamlit/config.toml` (listens on **0.0.0.0:8501** so other devices on your LAN can open `http://<your-lan-ip>:8501` if your firewall allows).
-
-### Run with a Cloudflare Quick Tunnel (open from your phone)
-
-Quick Tunnels give a random **`https://….trycloudflare.com`** URL that forwards to your local Streamlit. Good for demos; not for production (no uptime guarantee).
-
-```bash
-chmod +x scripts/start_with_cloudflare_tunnel.sh
-./scripts/start_with_cloudflare_tunnel.sh
-```
-
-Wait for the line with **`https://`…`trycloudflare.com`**, open that URL on your phone, paste your API key, submit.
-
-Optional env vars:
-
-- `PORT` — Streamlit port (default **8501**)
-- `STREAMLIT_WAIT` — seconds to wait for Streamlit before starting the tunnel (default **4**)
-
-### Optional: pre-fill key on the server (not for shared hosts)
-
-```bash
-cp .streamlit/secrets.toml.example .streamlit/secrets.toml
-# set VIDEODB_API_KEY = "sk-..."
-```
-
-`.streamlit/secrets.toml` is gitignored.
-
-### Security
-
-- Do **not** commit API keys.
-- Quick Tunnel URLs are **public**; anyone with the link can load your Streamlit UI until you stop the tunnel. Prefer LAN or a named Cloudflare tunnel with access policies for anything sensitive.
-
-See also: `VIDEODB_TECHNICAL_REFERENCE.md` (if present on your branch).
+VideoDB demos in one repo: **tic-tac-toe gaming coach** (main) and a small **API key checker**.
 
 ---
 
-## VideoDB · tic-tac-toe “next move” coach (gaming slice)
+## VideoDB Skills + console (recommended setup)
 
-Small **gaming + VideoDB** demo: upload a **short video of a tic-tac-toe board**, let VideoDB **sample frames and run a visual scene index** (`index_visuals`), read the indexed text back, parse the **9-cell state**, then compute the **optimal next move** with **minimax** (standard rules: **X** plays first).
-
-Why this game: discrete state, easy filming, and VideoDB is used for **ingest + visual indexing + retrieval** — not for training a game engine from scratch.
+Use the same workflow as [VideoDB Skills](https://github.com/video-db/skills):
 
 ```bash
-pip install -r requirements.txt
-PYTHONPATH=. python3 -m streamlit run gaming_coach/app.py
+npx skills add video-db/skills
 ```
 
-The app also has a **Manual board** tab to test minimax without calling VideoDB.
+In **Claude Code**: run **`/videodb setup`** so the agent can install the SDK and verify your key. In **Cursor** / other agents, ask to **set up VideoDB** per the Skills README.
+
+- Get / manage keys: **[console.videodb.io](https://console.videodb.io/)**
+- Docs: **[docs.videodb.io](https://docs.videodb.io/)**
+
+This repo reads the API key from (in order):
+
+1. What you type in the Streamlit sidebar / form  
+2. **`.streamlit/secrets.toml`** — use **`VIDEO_DB_API_KEY`** (matches Skills) or legacy **`VIDEODB_API_KEY`**  
+3. **Environment** — **`VIDEO_DB_API_KEY`** (matches `videodb.connect()` with no args) or **`VIDEODB_API_KEY`**  
+4. **`.env`** in the project root (loaded automatically if `python-dotenv` is installed)
+
+---
+
+## 1 · Install
+
+```bash
+cd Videodb-game-testing   # repo root
+pip install -r requirements.txt
+```
+
+Python **3.10+** recommended (Skills require **3.9+**).
+
+---
+
+## 2 · API key
+
+Pick one:
+
+- **Environment (Skills default):** `export VIDEO_DB_API_KEY='sk-…'`
+- **`.env`** in repo root: `VIDEO_DB_API_KEY=sk-…` (keep `.env` out of git; it is listed in `.gitignore`)
+- **Streamlit secrets:**  
+  `cp .streamlit/secrets.toml.example .streamlit/secrets.toml`  
+  then set **`VIDEO_DB_API_KEY`**
+
+Never commit real keys.
+
+---
+
+## 3 · Run the tic-tac-toe coach (recommended)
+
+```bash
+chmod +x scripts/run_gaming_coach.sh
+./scripts/run_gaming_coach.sh
+```
+
+Opens **http://localhost:8505** by default (`PORT` env overrides, e.g. `PORT=8600 ./scripts/run_gaming_coach.sh`).
+
+Manual equivalent:
+
+```bash
+export PYTHONPATH="$(pwd)"
+python3 -m streamlit run gaming_coach/app.py --server.address 0.0.0.0 --server.port 8505
+```
+
+In the app: sidebar API key (optional if env is set) → **Analyze video** (upload or YouTube URL) or **Manual board** (no VideoDB).
+
+---
+
+## 4 · Run the API connection checker (optional)
+
+```bash
+chmod +x scripts/run_api_demo.sh
+./scripts/run_api_demo.sh
+```
+
+Default **http://localhost:8501** (`PORT` overrides).
+
+---
+
+## 5 · Open from your phone (Cloudflare Quick Tunnel)
+
+From repo root:
+
+```bash
+chmod +x scripts/start_with_cloudflare_tunnel.sh
+```
+
+**Gaming coach:**
+
+```bash
+PORT=8505 STREAMLIT_ENTRY=gaming_coach/app.py ./scripts/start_with_cloudflare_tunnel.sh
+```
+
+**API demo:**
+
+```bash
+PORT=8501 STREAMLIT_ENTRY=videodb_streamlit/app.py ./scripts/start_with_cloudflare_tunnel.sh
+```
+
+Wait for a **`https://….trycloudflare.com`** line, open it on your phone. Quick Tunnel links are **public** while running.
+
+---
+
+## 6 · Tests (logic + “no API key” guard)
+
+```bash
+export PYTHONPATH="$(pwd)"
+python3 -m pytest -q tests/
+```
+
+Live VideoDB upload/index is **not** run in CI (requires a real API key).
+
+---
+
+## Project layout
+
+| Path | Purpose |
+|------|--------|
+| `videodb_env.py` | Resolve **`VIDEO_DB_API_KEY`** / **`VIDEODB_API_KEY`**, optional `.env` load |
+| `gaming_coach/app.py` | Streamlit UI: video → VideoDB → board → minimax |
+| `gaming_coach/videodb_ttt.py` | Upload, `index_visuals`, poll `get_scene_index` |
+| `gaming_coach/ttt_logic.py` | Parse `BOARD=`, rules, minimax |
+| `videodb_streamlit/app.py` | Minimal `/user` + `/collection` check |
+| `scripts/start_with_cloudflare_tunnel.sh` | Streamlit + trycloudflare |
+| `tests/test_gaming_coach.py` | Unit tests |
+
+---
+
+## Security
+
+- Do **not** commit API keys.
+- Prefer LAN or a **named** Cloudflare tunnel with access control for anything sensitive.

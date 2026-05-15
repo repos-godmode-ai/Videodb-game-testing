@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the tic-tac-toe VideoDB coach (Streamlit). Repo root must be on PYTHONPATH.
+# Run the Pro FPS VOD lab (Streamlit). Repo root must be on PYTHONPATH.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

@@ -31,8 +31,8 @@ if [[ ! -x "$BIN" ]]; then
 fi
 
 PORT="${PORT:-8501}"
-# Which app to expose, relative to repo root (default: API key demo).
-STREAMLIT_ENTRY="${STREAMLIT_ENTRY:-videodb_streamlit/app.py}"
+# Which app to expose, relative to repo root (default: Pro FPS VOD lab).
+STREAMLIT_ENTRY="${STREAMLIT_ENTRY:-gaming_coach/app.py}"
 echo "Starting Streamlit: $STREAMLIT_ENTRY on 0.0.0.0:$PORT …"
 python3 -m streamlit run "$ROOT/$STREAMLIT_ENTRY" \
   --server.headless true \

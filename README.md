@@ -2,33 +2,50 @@
 
 ## VideoDB Streamlit demo
 
-Minimal UI to verify your [VideoDB](https://videodb.io/) API key against `GET /user` and `GET /collection`.
+Small web UI: paste your VideoDB API key in the page, tap **Test connection**, and see **`GET /user`** and **`GET /collection`** results.
 
-### Setup
+### Install
 
 ```bash
 pip install -r requirements.txt
 ```
 
-Optional: copy secrets template (file is gitignored):
-
-```bash
-cp .streamlit/secrets.toml.example .streamlit/secrets.toml
-# Edit and set VIDEODB_API_KEY = "sk-..."
-```
-
-Or export `VIDEODB_API_KEY`, or paste the key in the app.
-
-### Run
+### Run on your computer (browser on same machine)
 
 ```bash
 python3 -m streamlit run videodb_streamlit/app.py
 ```
 
-Open the URL Streamlit prints (usually `http://localhost:8501`).
+Streamlit reads `.streamlit/config.toml` (listens on **0.0.0.0:8501** so other devices on your LAN can open `http://<your-lan-ip>:8501` if your firewall allows).
+
+### Run with a Cloudflare Quick Tunnel (open from your phone)
+
+Quick Tunnels give a random **`https://….trycloudflare.com`** URL that forwards to your local Streamlit. Good for demos; not for production (no uptime guarantee).
+
+```bash
+chmod +x scripts/start_with_cloudflare_tunnel.sh
+./scripts/start_with_cloudflare_tunnel.sh
+```
+
+Wait for the line with **`https://`…`trycloudflare.com`**, open that URL on your phone, paste your API key, submit.
+
+Optional env vars:
+
+- `PORT` — Streamlit port (default **8501**)
+- `STREAMLIT_WAIT` — seconds to wait for Streamlit before starting the tunnel (default **4**)
+
+### Optional: pre-fill key on the server (not for shared hosts)
+
+```bash
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml
+# set VIDEODB_API_KEY = "sk-..."
+```
+
+`.streamlit/secrets.toml` is gitignored.
 
 ### Security
 
-Never commit API keys. If a key was shared in chat or committed by mistake, **revoke it in the console** and create a new one.
+- Do **not** commit API keys.
+- Quick Tunnel URLs are **public**; anyone with the link can load your Streamlit UI until you stop the tunnel. Prefer LAN or a named Cloudflare tunnel with access policies for anything sensitive.
 
-See also: `VIDEODB_TECHNICAL_REFERENCE.md` for API overview.
+See also: `VIDEODB_TECHNICAL_REFERENCE.md` (if present on your branch).

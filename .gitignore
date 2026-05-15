@@ -1,4 +1,5 @@
 .streamlit/secrets.toml
+bin/cloudflared
 .env
 .venv/
 venv/

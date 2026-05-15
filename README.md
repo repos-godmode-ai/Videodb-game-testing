@@ -71,11 +71,11 @@ python3 -m streamlit run gaming_coach/app.py --server.address 0.0.0.0 --server.p
 
 | Area | What it demonstrates |
 | --- | --- |
-| **Featured pro VODs** | **Recommended** ~35–60 min **single-map** CS2 / VALORANT broadcasts; optional **long-form** list for multi-hour VODs |
-| **Index & moment search** | `collection.upload(url=…)` → `video.index_visuals` (game-specific broadcast prompt) → `video.search(..., index_type=scene)` → optional **`generate_stream()`** playback |
+| **Featured pro VODs** | **Single-map** (~35–60 min) broadcasts, **short clips** (under ~5 min recaps), and optional **long-form** VODs — plus **indexing profile** (broadcast vs highlight clip) |
+| **Index & moment search** | `collection.upload(url=…)` → `video.index_visuals` (**broadcast** or **highlight-clip** prompt) → `video.search(..., index_type=scene)` → optional **`generate_stream()`** playback |
 | **Scope & limitations** | Honest framing: broadcast pixels only, not game-client telemetry |
 
-Start with **single-map** or shorter VODs when testing; multi-hour “day” omnibus videos index more segments and use more credits.
+Start with **sub-5-minute recap clips** or **single-map** VODs when testing; multi-hour “day” omnibus videos index more segments and use more credits.
 
 Sidebar API key is optional if **`VIDEO_DB_API_KEY`** is already in the environment.
 
@@ -114,8 +114,8 @@ Live VideoDB upload/index is **not** run in CI (requires a real API key).
 | `videodb_env.py` | Resolve **`VIDEO_DB_API_KEY`** / **`VIDEODB_API_KEY`**, optional `.env` load |
 | `gaming_coach/app.py` | Streamlit **Pro FPS VOD Lab** |
 | `gaming_coach/videodb_common.py` | Shared upload, integer time windows, index poll, scene search |
-| `gaming_coach/vod_pipeline.py` | CS2 / VALORANT broadcast prompts + indexing wrapper |
-| `gaming_coach/fps_catalog.py` | Short **single-map** demo URLs + optional long-form list |
+| `gaming_coach/vod_pipeline.py` | Broadcast vs **highlight-clip** prompts + indexing wrapper |
+| `gaming_coach/fps_catalog.py` | Single-map URLs, **<5 min** recap clips, and optional long-form list |
 | `gaming_coach/coaching_hints.py` | Keyword-based tactical focus text from indexed captions |
 | `scripts/start_with_cloudflare_tunnel.sh` | Streamlit + trycloudflare |
 | `tests/` | Unit tests |

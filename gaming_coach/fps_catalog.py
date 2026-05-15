@@ -5,6 +5,9 @@ Curated public YouTube VODs (broadcast / observer feed) for Counter-Strike 2 and
 best default demos for this repo: full observer/caster context, kill feed and HUD visible often,
 and far cheaper to index than multi-hour omnibus uploads.
 
+**Short list (`SHORT_CLIPS_VODS`)** — official recap / montage uploads (typically under ~5 minutes)
+for quick VideoDB smoke tests. Pair with the **highlight clip** indexing profile in the Streamlit app.
+
 **Extended list (`EXTENDED_VODS`)** — full matches or day-long broadcasts (hours). Use only when
 you explicitly need that scope; indexing cost and wall-clock time scale with runtime.
 
@@ -61,6 +64,26 @@ CURATED_VODS: List[VodEntry] = [
         "league_or_event": "VCT Americas (VALORANT Champions Tour Americas)",
         "url": "https://www.youtube.com/watch?v=tz3U6RFEpDU",
         "notes": "~58 min regional league single map — same UI/caster structure as international events.",
+    },
+]
+
+
+# Under ~5 minutes — condensed highlights / story recaps (fast cuts). Use **highlight clip**
+# indexing in the workbench; cheaper and faster smoke tests than full-map uploads.
+SHORT_CLIPS_VODS: List[VodEntry] = [
+    {
+        "title": "IEM Melbourne 2025 — Falcons vs Vitality — Grand Final in 3 minutes (ESL recap)",
+        "game": "cs2",
+        "league_or_event": "ESL Counter-Strike Highlights",
+        "url": "https://www.youtube.com/watch?v=PyzWr9Sw34k",
+        "notes": "~3 minutes — rapid recap cuts; good for verifying ingest + index on a tiny asset.",
+    },
+    {
+        "title": "VALORANT Champions 2024 — “Story Of” cinematic recap (VCT)",
+        "game": "valorant",
+        "league_or_event": "VALORANT Champions Tour",
+        "url": "https://www.youtube.com/watch?v=kVTn2CqqvD4",
+        "notes": "~4–5 minutes — montage + narration; use highlight-clip mode (not full-round broadcast).",
     },
 ]
 

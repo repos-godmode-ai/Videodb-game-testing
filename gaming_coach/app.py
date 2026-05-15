@@ -23,7 +23,7 @@ load_dotenv_if_available()
 import streamlit as st
 
 from gaming_coach.coaching_hints import tactical_focus_hint
-from gaming_coach.fps_catalog import CURATED_VODS, EXTENDED_VODS, VodEntry
+from gaming_coach.fps_catalog import CURATED_VODS, EXTENDED_VODS, SHORT_CLIPS_VODS, VodEntry
 from gaming_coach.videodb_common import ensure_stream_url
 from gaming_coach.vod_pipeline import index_match_broadcast, search_match_moments
 
@@ -48,8 +48,8 @@ st.markdown(
     """
 This app replaces the earlier toy demos with a **realistic esports workflow** on public match VODs:
 
-1. **Ingest** a YouTube broadcast URL into VideoDB (`collection.upload(url=…)`).
-2. **Index visuals** with a prompt tuned for CS2 or VALORANT observer feeds (`video.index_visuals`).
+1. **Ingest** a YouTube URL into VideoDB (`collection.upload(url=…)`).
+2. **Index visuals** with a prompt tuned for either **full broadcasts** or **sub‑5‑minute highlight recaps** (`video.index_visuals`).
 3. **Search moments** semantically over the scene index (`video.search(..., index_type=scene)`).
 4. **Coach-style read** — lightweight tactical focus text inferred from indexed captions (not live telemetry).
 
@@ -65,7 +65,13 @@ api_key = st.sidebar.text_input(
 )
 
 if st.sidebar.button("Clear indexed session"):
-    for k in ("indexed_video", "indexed_game", "index_blob", "last_search_hits"):
+    for k in (
+        "indexed_video",
+        "indexed_game",
+        "index_blob",
+        "last_search_hits",
+        "_hint",
+    ):
         st.session_state.pop(k, None)
     st.sidebar.success("Session cleared.")
     st.stop()
@@ -80,7 +86,12 @@ tab_catalog, tab_workbench, tab_about = st.tabs(
     ("Featured pro VODs", "Index & moment search", "Scope & limitations")
 )
 
-def _render_vod_rows(rows: List[VodEntry], *, key_prefix: str) -> None:
+def _render_vod_rows(
+    rows: List[VodEntry],
+    *,
+    key_prefix: str,
+    preset_clip_profile: bool = False,
+) -> None:
     for row in rows:
         badge = "CS2" if row["game"] == "cs2" else "VALORANT"
         with st.expander(f"[{badge}] {row['title']}", expanded=False):
@@ -90,6 +101,10 @@ def _render_vod_rows(rows: List[VodEntry], *, key_prefix: str) -> None:
             if st.button("Load URL into workbench", key=f"{key_prefix}_{row['url']}"):
                 st.session_state["prefill_url"] = row["url"]
                 st.session_state["prefill_game"] = row["game"]
+                if preset_clip_profile:
+                    st.session_state["prefill_short"] = True
+                else:
+                    st.session_state["prefill_broadcast"] = True
                 st.success("URL copied to session — open **Index & moment search**.")
             st.link_button("Open on YouTube", row["url"])
 
@@ -101,6 +116,13 @@ with tab_catalog:
         "real observer/caster feeds without multi-hour omnibus uploads. All links are public YouTube URLs."
     )
     _render_vod_rows(CURATED_VODS, key_prefix="demo")
+
+    st.subheader("Short clips (under ~5 minutes)")
+    st.markdown(
+        "Official **recap / montage** uploads — fastest way to prove ingest + `index_visuals` + "
+        "search. Loading one of these auto-selects the **Short highlight / recap** indexing profile."
+    )
+    _render_vod_rows(SHORT_CLIPS_VODS, key_prefix="short", preset_clip_profile=True)
 
     st.subheader("Long-form (optional)")
     st.markdown(
@@ -114,8 +136,26 @@ with tab_workbench:
     if not key:
         st.stop()
 
+    if "indexing_profile_select" not in st.session_state:
+        st.session_state["indexing_profile_select"] = "broadcast"
+    if st.session_state.pop("prefill_short", False):
+        st.session_state["indexing_profile_select"] = "highlight_clip"
+    if st.session_state.pop("prefill_broadcast", False):
+        st.session_state["indexing_profile_select"] = "broadcast"
+
     default_url = str(st.session_state.get("prefill_url", "") or "")
     default_game = str(st.session_state.get("prefill_game", "cs2") or "cs2")
+
+    content_style = st.selectbox(
+        "Indexing profile",
+        options=("broadcast", "highlight_clip"),
+        format_func=lambda p: (
+            "Full broadcast (single-map / long VOD)"
+            if p == "broadcast"
+            else "Short highlight / recap (~5 minutes or less)"
+        ),
+        key="indexing_profile_select",
+    )
 
     col_a, col_b = st.columns((2, 1))
     with col_a:
@@ -143,14 +183,20 @@ with tab_workbench:
         if not (vod_url or "").strip():
             st.warning("Paste a YouTube URL (or pick one from the catalog tab).")
         else:
-            with st.spinner("Calling VideoDB (upload + index_visuals + poll) — long VODs can take several minutes…"):
+            with st.spinner(
+                "Calling VideoDB (upload + index_visuals + poll) — short clips usually finish quickly…"
+                if content_style == "highlight_clip"
+                else "Calling VideoDB (upload + index_visuals + poll) — long VODs can take several minutes…"
+            ):
                 try:
+                    timeout = 180.0 if content_style == "highlight_clip" else 540.0
                     result = index_match_broadcast(
                         key,
                         url=vod_url.strip(),
                         game=game,  # type: ignore[arg-type]
+                        content_style=content_style,  # type: ignore[arg-type]
                         on_status=on_status,
-                        index_timeout_s=540.0,
+                        index_timeout_s=timeout,
                     )
                 except Exception as e:
                     st.exception(e)
@@ -251,8 +297,9 @@ with tab_about:
 
 ### Credits & length
 
-Long omnibus streams (multi-hour “Day X” broadcasts) create more time windows than single-map VODs.
-Start with **single-map** uploads when testing API quotas.
+**Short clips (under ~5 minutes)** in the catalog are the cheapest sanity check for **upload + index + search**.
+**Single-map broadcasts (~35–60 minutes)** are the best “real match” demos without multi-hour omnibus cost.
+Long **day / finals marathon** uploads create many more time windows — use only when you need that scope.
 
 ### Trademarks
 

@@ -71,7 +71,7 @@ python3 -m streamlit run gaming_coach/app.py --server.address 0.0.0.0 --server.p
 
 | Area | What it demonstrates |
 | --- | --- |
-| **Featured pro VODs** | Curated **CS2** and **VALORANT** YouTube broadcasts (ESL, Champions, etc.) — one click loads the URL into the workbench |
+| **Featured pro VODs** | **Recommended** ~35–60 min **single-map** CS2 / VALORANT broadcasts; optional **long-form** list for multi-hour VODs |
 | **Index & moment search** | `collection.upload(url=…)` → `video.index_visuals` (game-specific broadcast prompt) → `video.search(..., index_type=scene)` → optional **`generate_stream()`** playback |
 | **Scope & limitations** | Honest framing: broadcast pixels only, not game-client telemetry |
 
@@ -115,7 +115,7 @@ Live VideoDB upload/index is **not** run in CI (requires a real API key).
 | `gaming_coach/app.py` | Streamlit **Pro FPS VOD Lab** |
 | `gaming_coach/videodb_common.py` | Shared upload, integer time windows, index poll, scene search |
 | `gaming_coach/vod_pipeline.py` | CS2 / VALORANT broadcast prompts + indexing wrapper |
-| `gaming_coach/fps_catalog.py` | Curated public YouTube match URLs |
+| `gaming_coach/fps_catalog.py` | Short **single-map** demo URLs + optional long-form list |
 | `gaming_coach/coaching_hints.py` | Keyword-based tactical focus text from indexed captions |
 | `scripts/start_with_cloudflare_tunnel.sh` | Streamlit + trycloudflare |
 | `tests/` | Unit tests |

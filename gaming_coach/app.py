@@ -23,7 +23,7 @@ load_dotenv_if_available()
 import streamlit as st
 
 from gaming_coach.coaching_hints import tactical_focus_hint
-from gaming_coach.fps_catalog import CURATED_VODS
+from gaming_coach.fps_catalog import CURATED_VODS, EXTENDED_VODS, VodEntry
 from gaming_coach.videodb_common import ensure_stream_url
 from gaming_coach.vod_pipeline import index_match_broadcast, search_match_moments
 
@@ -80,23 +80,34 @@ tab_catalog, tab_workbench, tab_about = st.tabs(
     ("Featured pro VODs", "Index & moment search", "Scope & limitations")
 )
 
-with tab_catalog:
-    st.subheader("Curated Counter-Strike 2 & Valorant broadcasts")
-    st.markdown(
-        "Pick a **single-map** or shorter VOD first — full-day omnibus uploads index more segments "
-        "and consume more credits. All links are ordinary YouTube URLs you can open yourself."
-    )
-    for row in CURATED_VODS:
+def _render_vod_rows(rows: List[VodEntry], *, key_prefix: str) -> None:
+    for row in rows:
         badge = "CS2" if row["game"] == "cs2" else "VALORANT"
         with st.expander(f"[{badge}] {row['title']}", expanded=False):
             st.write(f"**Event / league:** {row['league_or_event']}")
             st.write(row["notes"])
             st.code(row["url"], language="text")
-            if st.button("Load URL into workbench", key=f"use_{row['url']}"):
+            if st.button("Load URL into workbench", key=f"{key_prefix}_{row['url']}"):
                 st.session_state["prefill_url"] = row["url"]
                 st.session_state["prefill_game"] = row["game"]
                 st.success("URL copied to session — open **Index & moment search**.")
             st.link_button("Open on YouTube", row["url"])
+
+
+with tab_catalog:
+    st.subheader("Recommended demo VODs (~35–60 min, single map)")
+    st.markdown(
+        "These are **single-map professional broadcasts** — the best trade-off for this project: "
+        "real observer/caster feeds without multi-hour omnibus uploads. All links are public YouTube URLs."
+    )
+    _render_vod_rows(CURATED_VODS, key_prefix="demo")
+
+    st.subheader("Long-form (optional)")
+    st.markdown(
+        "Multi-hour uploads below index **many** more time windows and are **not** recommended "
+        "for first tests."
+    )
+    _render_vod_rows(EXTENDED_VODS, key_prefix="ext")
 
 with tab_workbench:
     key = _require_key(api_key)

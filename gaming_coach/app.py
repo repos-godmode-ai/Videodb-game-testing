@@ -1,5 +1,5 @@
 """
-Streamlit: VideoDB AI engineering lab — multiple small use cases on one surface.
+Streamlit: Pro FPS VOD Lab — Counter-Strike 2 & Valorant broadcast analysis with VideoDB.
 
 Run from repo root:
   PYTHONPATH=. python3 -m streamlit run gaming_coach/app.py
@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
@@ -23,15 +22,10 @@ load_dotenv_if_available()
 
 import streamlit as st
 
-from gaming_coach.ttt_logic import best_move_for_board, board_to_rows
-from gaming_coach.videodb_moments import find_visual_moments
-from gaming_coach.videodb_quick import quick_stream
-from gaming_coach.videodb_rps import analyze_rps_video
-from gaming_coach.videodb_ttt import analyze_board_video
-
-
-def _load_api_key() -> str:
-    return resolve_api_key(secrets_get=st.secrets.get)
+from gaming_coach.coaching_hints import tactical_focus_hint
+from gaming_coach.fps_catalog import CURATED_VODS, EXTENDED_VODS, SHORT_CLIPS_VODS, VodEntry
+from gaming_coach.videodb_common import ensure_stream_url
+from gaming_coach.vod_pipeline import index_match_broadcast, search_match_moments
 
 
 def _require_key(sidebar_key: str) -> Optional[str]:
@@ -45,287 +39,271 @@ def _require_key(sidebar_key: str) -> Optional[str]:
     return k
 
 
-def _render_board(board: str) -> None:
-    if len(board) != 9:
-        st.write(board)
-        return
-    r0, r1, r2 = board_to_rows(board)
-    for row in (r0, r1, r2):
-        cols = st.columns(3)
-        for j, ch in enumerate(row):
-            display = "·" if ch == "." else ch
-            cols[j].markdown(f"### {display}")
+st.set_page_config(page_title="VideoDB · Pro FPS VOD Lab", layout="wide")
 
+st.title("VideoDB Pro FPS VOD Lab")
+st.caption("Counter-Strike 2 & Valorant — professional *broadcast* footage, not game-client memory reads.")
 
-def _write_tmp(uploaded) -> str:
-    suf = Path(uploaded.name).suffix or ".mp4"
-    fd, path = tempfile.mkstemp(suffix=suf)
-    os.write(fd, uploaded.getbuffer().tobytes())
-    os.close(fd)
-    return path
-
-
-st.set_page_config(page_title="VideoDB · AI lab", layout="wide")
-
-st.title("VideoDB AI engineering lab")
 st.markdown(
     """
-Small **end-to-end** demos that match how teams use VideoDB in agent workflows: **ingest → index → retrieve → act**.
+This app replaces the earlier toy demos with a **realistic esports workflow** on public match VODs:
 
-Each tab uses the **Python SDK** (`videodb`) against **[console.videodb.io](https://console.videodb.io/)** keys. Optional agent install: `npx skills add video-db/skills` then **`/videodb setup`**.
+1. **Ingest** a YouTube URL into VideoDB (`collection.upload(url=…)`).
+2. **Index visuals** with a prompt tuned for either **full broadcasts** or **sub‑5‑minute highlight recaps** (`video.index_visuals`).
+3. **Search moments** semantically over the scene index (`video.search(..., index_type=scene)`).
+4. **Coach-style read** — lightweight tactical focus text inferred from indexed captions (not live telemetry).
+
+Agent tooling (optional): `npx skills add video-db/skills` then `/videodb setup` — same **`VIDEO_DB_API_KEY`** as `videodb.connect()`.
 """
 )
 
 api_key = st.sidebar.text_input(
     "VideoDB API key (optional if `VIDEO_DB_API_KEY` is set)",
-    value=_load_api_key(),
+    value="",
     type="password",
-    help="Paste sk-… or rely on VIDEO_DB_API_KEY / .env (VideoDB Skills).",
+    help="Prefer env / `.streamlit/secrets.toml` in production; paste here for quick demos.",
 )
+
+if st.sidebar.button("Clear indexed session"):
+    for k in (
+        "indexed_video",
+        "indexed_game",
+        "index_blob",
+        "last_search_hits",
+        "_hint",
+    ):
+        st.session_state.pop(k, None)
+    st.sidebar.success("Session cleared.")
+    st.stop()
+
 st.sidebar.markdown(
-    "[Console](https://console.videodb.io/) · [Docs](https://docs.videodb.io/) · [Skills](https://github.com/video-db/skills)"
+    "- [VideoDB Console](https://console.videodb.io/)\n"
+    "- [VideoDB Docs](https://docs.videodb.io/)\n"
+    "- [VideoDB Skills](https://github.com/video-db/skills)"
 )
 
-tab_ttt, tab_rps, tab_moments, tab_stream = st.tabs(
-    [
-        "1 · Tic-tac-toe coach",
-        "2 · Rock / paper / scissors",
-        "3 · Visual moment search",
-        "4 · Quick stream URL",
-    ]
+tab_catalog, tab_workbench, tab_about = st.tabs(
+    ("Featured pro VODs", "Index & moment search", "Scope & limitations")
 )
 
-# --- Tab 1: tic-tac-toe ---
-with tab_ttt:
-    st.subheader("Discrete board → minimax next move")
-    st.markdown(
-        "**VideoDB:** `upload` → `index_visuals` (time windows + frames) → `get_scene_index` → parse `BOARD=` → **minimax**."
-    )
-    t_manual, t_vid = st.tabs(["Manual board (no API)", "Analyze video"])
-
-    with t_manual:
-        manual = st.text_input(
-            "9 chars row-major: . X O",
-            value=".........",
-            max_chars=9,
-            key="ttt_manual",
-        )
-        if st.button("Compute best move", key="ttt_manual_go"):
-            raw = (manual or ".........")[:9].ljust(9, ".")
-            b_list = []
-            for c in raw:
-                u = c.upper()
-                if u == "X":
-                    b_list.append("X")
-                elif u == "O":
-                    b_list.append("O")
-                elif c == "?":
-                    b_list.append("?")
+def _render_vod_rows(
+    rows: List[VodEntry],
+    *,
+    key_prefix: str,
+    preset_clip_profile: bool = False,
+) -> None:
+    for row in rows:
+        badge = "CS2" if row["game"] == "cs2" else "VALORANT"
+        with st.expander(f"[{badge}] {row['title']}", expanded=False):
+            st.write(f"**Event / league:** {row['league_or_event']}")
+            st.write(row["notes"])
+            st.code(row["url"], language="text")
+            if st.button("Load URL into workbench", key=f"{key_prefix}_{row['url']}"):
+                st.session_state["prefill_url"] = row["url"]
+                st.session_state["prefill_game"] = row["game"]
+                if preset_clip_profile:
+                    st.session_state["prefill_short"] = True
                 else:
-                    b_list.append(".")
-            b = "".join(b_list)
-            _render_board(b)
-            res = best_move_for_board(b)
-            st.info(res.reason)
-            if res.move_index is not None:
-                row, col = divmod(res.move_index, 3)
-                st.success(f"**{res.player}** → row **{row}**, col **{col}** (index **{res.move_index}**).")
+                    st.session_state["prefill_broadcast"] = True
+                st.success("URL copied to session — open **Index & moment search**.")
+            st.link_button("Open on YouTube", row["url"])
 
-    with t_vid:
-        up = st.file_uploader("Video", type=["mp4", "mov", "webm", "mkv"], key="ttt_up")
-        url = st.text_input("Or public URL", placeholder="https://youtube.com/…", key="ttt_url")
-        if st.button("Run VideoDB pipeline", type="primary", key="ttt_go"):
-            key = _require_key(api_key)
-            if not key:
-                pass
-            elif not up and not (url or "").strip():
-                st.error("Upload a file or paste a URL.")
-            else:
-                status, bar = st.empty(), st.progress(0.0)
-                tmp_path = None
 
-                def on_status(m: str) -> None:
-                    status.write(m)
+with tab_catalog:
+    st.subheader("Recommended demo VODs (~35–60 min, single map)")
+    st.markdown(
+        "These are **single-map professional broadcasts** — the best trade-off for this project: "
+        "real observer/caster feeds without multi-hour omnibus uploads. All links are public YouTube URLs."
+    )
+    _render_vod_rows(CURATED_VODS, key_prefix="demo")
 
+    st.subheader("Short clips (under ~5 minutes)")
+    st.markdown(
+        "Official **recap / montage** uploads — fastest way to prove ingest + `index_visuals` + "
+        "search. Loading one of these auto-selects the **Short highlight / recap** indexing profile."
+    )
+    _render_vod_rows(SHORT_CLIPS_VODS, key_prefix="short", preset_clip_profile=True)
+
+    st.subheader("Long-form (optional)")
+    st.markdown(
+        "Multi-hour uploads below index **many** more time windows and are **not** recommended "
+        "for first tests."
+    )
+    _render_vod_rows(EXTENDED_VODS, key_prefix="ext")
+
+with tab_workbench:
+    key = _require_key(api_key)
+    if not key:
+        st.stop()
+
+    if "indexing_profile_select" not in st.session_state:
+        st.session_state["indexing_profile_select"] = "broadcast"
+    if st.session_state.pop("prefill_short", False):
+        st.session_state["indexing_profile_select"] = "highlight_clip"
+    if st.session_state.pop("prefill_broadcast", False):
+        st.session_state["indexing_profile_select"] = "broadcast"
+
+    default_url = str(st.session_state.get("prefill_url", "") or "")
+    default_game = str(st.session_state.get("prefill_game", "cs2") or "cs2")
+
+    content_style = st.selectbox(
+        "Indexing profile",
+        options=("broadcast", "highlight_clip"),
+        format_func=lambda p: (
+            "Full broadcast (single-map / long VOD)"
+            if p == "broadcast"
+            else "Short highlight / recap (~5 minutes or less)"
+        ),
+        key="indexing_profile_select",
+    )
+
+    col_a, col_b = st.columns((2, 1))
+    with col_a:
+        vod_url = st.text_input(
+            "Public YouTube match URL",
+            value=default_url,
+            placeholder="https://www.youtube.com/watch?v=…",
+        )
+    with col_b:
+        game = st.selectbox(
+            "Broadcast ruleset",
+            options=("cs2", "valorant"),
+            index=0 if default_game == "cs2" else 1,
+            format_func=lambda g: "Counter-Strike 2" if g == "cs2" else "VALORANT",
+        )
+
+    status = st.empty()
+    log_lines: List[str] = []
+
+    def on_status(msg: str) -> None:
+        log_lines.append(msg)
+        status.markdown("**Status**\n\n" + "\n\n".join(f"- {m}" for m in log_lines[-12:]))
+
+    if st.button("Ingest + index visuals", type="primary"):
+        if not (vod_url or "").strip():
+            st.warning("Paste a YouTube URL (or pick one from the catalog tab).")
+        else:
+            with st.spinner(
+                "Calling VideoDB (upload + index_visuals + poll) — short clips usually finish quickly…"
+                if content_style == "highlight_clip"
+                else "Calling VideoDB (upload + index_visuals + poll) — long VODs can take several minutes…"
+            ):
                 try:
-                    if up is not None:
-                        tmp_path = _write_tmp(up)
-                        bar.progress(0.15)
-                        result = analyze_board_video(key, file_path=tmp_path, on_status=on_status)
-                    else:
-                        bar.progress(0.15)
-                        result = analyze_board_video(key, url=url.strip(), on_status=on_status)
-                    bar.progress(0.85)
-                    if result.get("stream_url"):
-                        st.video(result["stream_url"])
-                    with st.expander("Raw scene text"):
-                        st.text(result.get("raw_text") or "")
-                    board = result.get("board_guess")
-                    if result.get("error") and not board:
-                        st.error(result["error"])
-                    elif board:
-                        _render_board(board)
-                        coach = best_move_for_board(board)
-                        st.write(coach.reason)
-                        if coach.move_index is not None:
-                            row, col = divmod(coach.move_index, 3)
-                            st.success(f"**{coach.player}** → row **{row}**, col **{col}**.")
-                    bar.progress(1.0)
+                    timeout = 180.0 if content_style == "highlight_clip" else 540.0
+                    result = index_match_broadcast(
+                        key,
+                        url=vod_url.strip(),
+                        game=game,  # type: ignore[arg-type]
+                        content_style=content_style,  # type: ignore[arg-type]
+                        on_status=on_status,
+                        index_timeout_s=timeout,
+                    )
                 except Exception as e:
                     st.exception(e)
-                finally:
-                    if tmp_path and Path(tmp_path).exists():
-                        try:
-                            Path(tmp_path).unlink()
-                        except OSError:
-                            pass
+                    st.stop()
 
-# --- Tab 2: RPS ---
-with tab_rps:
-    st.subheader("Single-label gesture → counter pick")
-    st.markdown("**VideoDB:** same **`index_visuals`** path with a stricter **`GESTURE=`** line for rock/paper/scissors.")
-    up = st.file_uploader("Video", type=["mp4", "mov", "webm", "mkv"], key="rps_up")
-    url = st.text_input("Or public URL", key="rps_url")
-    if st.button("Classify + suggest counter", type="primary", key="rps_go"):
-        key = _require_key(api_key)
-        if not key:
-            pass
-        elif not up and not (url or "").strip():
-            st.error("Upload a file or paste a URL.")
+            if result.get("error"):
+                st.error(result["error"])
+            else:
+                st.session_state["indexed_video"] = result["video"]
+                st.session_state["indexed_game"] = game
+                st.session_state["index_blob"] = result.get("raw_text") or ""
+                st.session_state.pop("last_search_hits", None)
+                st.success(f"Indexed video `{result.get('video_id')}` — you can search moments below.")
+
+    video = st.session_state.get("indexed_video")
+    indexed_game = str(st.session_state.get("indexed_game") or game)
+    index_blob = str(st.session_state.get("index_blob") or "")
+
+    if video is not None:
+        st.divider()
+        st.subheader("Playback")
+        stream = ensure_stream_url(video) or getattr(video, "stream_url", None)
+        if stream:
+            st.video(stream)
         else:
-            status, bar = st.empty(), st.progress(0.0)
-            tmp_path = None
+            st.info("No stream URL yet — check the VideoDB console for this asset.")
 
-            def on_status(m: str) -> None:
-                status.write(m)
+        st.subheader("Merged scene captions (trimmed)")
+        preview = index_blob if len(index_blob) <= 12000 else index_blob[:12000] + "\n…"
+        st.text_area("Indexed text preview", preview, height=220, disabled=True)
 
-            try:
-                if up is not None:
-                    tmp_path = _write_tmp(up)
-                    bar.progress(0.15)
-                    out = analyze_rps_video(key, file_path=tmp_path, on_status=on_status)
-                else:
-                    bar.progress(0.15)
-                    out = analyze_rps_video(key, url=url.strip(), on_status=on_status)
-                bar.progress(0.9)
-                if out.get("stream_url"):
-                    st.video(out["stream_url"])
-                with st.expander("Raw scene text"):
-                    st.text(out.get("raw_text") or "")
-                if out.get("error"):
-                    st.error(out["error"])
-                else:
-                    st.metric("Detected gesture", out.get("gesture", "?"))
-                    st.success(out.get("summary", ""))
-                bar.progress(1.0)
-            except Exception as e:
-                st.exception(e)
-            finally:
-                if tmp_path and Path(tmp_path).exists():
+        st.subheader("Moment search")
+        q1, q2, q3 = st.columns(3)
+        with q1:
+            if st.button("Clutch / late-round"):
+                st.session_state["_q"] = "clutch situation late round"
+        with q2:
+            if st.button("Post-plant / spike"):
+                st.session_state["_q"] = "post plant spike defuse retake"
+        with q3:
+            if st.button("Pistol / eco"):
+                st.session_state["_q"] = "pistol round eco buy low money"
+
+        query = st.text_input(
+            "Custom search query",
+            value=str(st.session_state.pop("_q", "") or ""),
+            placeholder="e.g. “B site execute smoke timing”",
+        )
+        if st.button("Search indexed scenes", key="search_btn"):
+            if not query.strip():
+                st.warning("Enter a query (or use a quick chip above).")
+            else:
+                with st.spinner("Searching scene index…"):
                     try:
-                        Path(tmp_path).unlink()
-                    except OSError:
-                        pass
+                        hits = search_match_moments(video, query.strip(), top_k=12)
+                    except Exception as e:
+                        st.exception(e)
+                        hits = []
+                st.session_state["last_search_hits"] = hits
+                texts = [str(h.get("text") or "") for h in hits]
+                st.session_state["_hint"] = tactical_focus_hint(indexed_game, index_blob, texts)
 
-# --- Tab 3: moment search ---
-with tab_moments:
-    st.subheader("Index scenes, then semantic search")
+        hits_state = st.session_state.get("last_search_hits")
+        if hits_state:
+            st.markdown("**Top hits**")
+            for h in hits_state:
+                t0 = h.get("start")
+                t1 = h.get("end")
+                st.markdown(
+                    f"- **{t0} → {t1}** — score `{h.get('score')}`  \n"
+                    f"  {h.get('text') or '—'}"
+                )
+
+        hint = st.session_state.get("_hint")
+        if hint:
+            st.info(hint)
+
+    else:
+        st.info("Index a VOD first — the VideoDB `Video` handle stays in this Streamlit session for search.")
+
+with tab_about:
     st.markdown(
-        "**VideoDB:** `index_visuals` (general scene sentences) → **`search`** with `index_type=scene` → timestamped hits."
+        """
+### What this is
+
+- A **working VideoDB integration** on real-world **Counter-Strike 2** and **VALORANT** *broadcast* VODs
+  (observer/caster feeds uploaded to YouTube by leagues or archives).
+- It demonstrates the same production pattern teams use elsewhere: **upload → multimodal index → semantic retrieve**.
+
+### What this is *not*
+
+- **Not** a cheat or memory reader — there is **no** access to private game client state, only pixels/audio
+  already present in the uploaded video.
+- **Not** guaranteed “next mechanical input” prediction for a pro player — broadcast footage rarely shows
+  raw inputs, and VideoDB indexes *descriptions* of scenes, not hidden key presses.
+- The **tactical hint** panel is a **deterministic keyword coach** over the indexed text to show how you might
+  turn VideoDB retrieval into downstream guidance — swap it for your own model or agent.
+
+### Credits & length
+
+**Short clips (under ~5 minutes)** in the catalog are the cheapest sanity check for **upload + index + search**.
+**Single-map broadcasts (~35–60 minutes)** are the best “real match” demos without multi-hour omnibus cost.
+Long **day / finals marathon** uploads create many more time windows — use only when you need that scope.
+
+### Trademarks
+
+*Counter-Strike* and *CS2* are trademarks of Valve Corporation. *VALORANT* is a trademark of Riot Games, Inc.
+This demo is unofficial community tooling and references only **public** YouTube URLs.
+"""
     )
-    up = st.file_uploader("Video", type=["mp4", "mov", "webm", "mkv"], key="mom_up")
-    url = st.text_input("Or public URL", key="mom_url")
-    q = st.text_input(
-        "Search query",
-        value="person speaking or presenting slides",
-        help="Natural language over the visual index.",
-        key="mom_q",
-    )
-    if st.button("Index + search", type="primary", key="mom_go"):
-        key = _require_key(api_key)
-        if not key:
-            pass
-        elif not up and not (url or "").strip():
-            st.error("Upload a file or paste a URL.")
-        else:
-            status, bar = st.empty(), st.progress(0.0)
-            tmp_path = None
-
-            def on_status(m: str) -> None:
-                status.write(m)
-
-            try:
-                if up is not None:
-                    tmp_path = _write_tmp(up)
-                    bar.progress(0.12)
-                    out = find_visual_moments(key, search_query=q, file_path=tmp_path, on_status=on_status)
-                else:
-                    bar.progress(0.12)
-                    out = find_visual_moments(key, search_query=q, url=url.strip(), on_status=on_status)
-                bar.progress(0.92)
-                if out.get("stream_url"):
-                    st.video(out["stream_url"])
-                if out.get("error"):
-                    st.error(out["error"])
-                if out.get("search_error"):
-                    st.warning(out["search_error"])
-                shots = out.get("shots") or []
-                st.subheader(f"Top matches ({len(shots)})")
-                for i, sh in enumerate(shots, 1):
-                    with st.expander(f"#{i}  {sh.get('start', '?')}s – {sh.get('end', '?')}s"):
-                        st.write(sh.get("text") or "")
-                        st.caption(f"score={sh.get('score')}")
-                bar.progress(1.0)
-            except Exception as e:
-                st.exception(e)
-            finally:
-                if tmp_path and Path(tmp_path).exists():
-                    try:
-                        Path(tmp_path).unlink()
-                    except OSError:
-                        pass
-
-# --- Tab 4: quick stream ---
-with tab_stream:
-    st.subheader("Ingest only → HLS-style stream")
-    st.markdown("**VideoDB:** `upload` → `generate_stream()` — fastest way to prove keys + ingest.")
-    up = st.file_uploader("Video", type=["mp4", "mov", "webm", "mkv"], key="qs_up")
-    url = st.text_input("Or public URL (YouTube, direct file, …)", key="qs_url")
-    if st.button("Get stream URL", type="primary", key="qs_go"):
-        key = _require_key(api_key)
-        if not key:
-            pass
-        elif not up and not (url or "").strip():
-            st.error("Upload a file or paste a URL.")
-        else:
-            status = st.empty()
-            tmp_path = None
-
-            def on_status(m: str) -> None:
-                status.write(m)
-
-            try:
-                if up is not None:
-                    tmp_path = _write_tmp(up)
-                    out = quick_stream(key, file_path=tmp_path, on_status=on_status)
-                else:
-                    out = quick_stream(key, url=url.strip(), on_status=on_status)
-                su = out.get("stream_url")
-                if su:
-                    st.video(su)
-                st.code(su or "(no stream_url)", language=None)
-                if out.get("player_url"):
-                    st.link_button("Open player URL", out["player_url"])
-            except Exception as e:
-                st.exception(e)
-            finally:
-                if tmp_path and Path(tmp_path).exists():
-                    try:
-                        Path(tmp_path).unlink()
-                    except OSError:
-                        pass
-
-st.divider()
-st.caption(
-    "Never commit API keys. For mobile demos use `PORT=8505 STREAMLIT_ENTRY=gaming_coach/app.py ./scripts/start_with_cloudflare_tunnel.sh`."
-)

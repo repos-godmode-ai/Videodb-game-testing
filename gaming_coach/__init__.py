@@ -1,1 +1,1 @@
-# VideoDB gaming coach demo (tic-tac-toe board → best next move).
+# VideoDB Pro FPS VOD Lab — Counter-Strike 2 & Valorant broadcast indexing demos.

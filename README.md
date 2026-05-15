@@ -49,3 +49,18 @@ cp .streamlit/secrets.toml.example .streamlit/secrets.toml
 - Quick Tunnel URLs are **public**; anyone with the link can load your Streamlit UI until you stop the tunnel. Prefer LAN or a named Cloudflare tunnel with access policies for anything sensitive.
 
 See also: `VIDEODB_TECHNICAL_REFERENCE.md` (if present on your branch).
+
+---
+
+## VideoDB · tic-tac-toe “next move” coach (gaming slice)
+
+Small **gaming + VideoDB** demo: upload a **short video of a tic-tac-toe board**, let VideoDB **sample frames and run a visual scene index** (`index_visuals`), read the indexed text back, parse the **9-cell state**, then compute the **optimal next move** with **minimax** (standard rules: **X** plays first).
+
+Why this game: discrete state, easy filming, and VideoDB is used for **ingest + visual indexing + retrieval** — not for training a game engine from scratch.
+
+```bash
+pip install -r requirements.txt
+PYTHONPATH=. python3 -m streamlit run gaming_coach/app.py
+```
+
+The app also has a **Manual board** tab to test minimax without calling VideoDB.

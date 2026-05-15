@@ -1,6 +1,6 @@
 # Videodb-game-testing
 
-VideoDB demos in one repo: **tic-tac-toe gaming coach** (main) and a small **API key checker**.
+VideoDB demos in one repo: **VideoDB AI lab** (multi-tab Streamlit: tic-tac-toe, RPS, visual search, quick stream) plus a small **API key checker**.
 
 ---
 
@@ -51,7 +51,7 @@ Never commit real keys.
 
 ---
 
-## 3 · Run the tic-tac-toe coach (recommended)
+## 3 · Run the VideoDB AI lab (main Streamlit app)
 
 ```bash
 chmod +x scripts/run_gaming_coach.sh
@@ -67,7 +67,16 @@ export PYTHONPATH="$(pwd)"
 python3 -m streamlit run gaming_coach/app.py --server.address 0.0.0.0 --server.port 8505
 ```
 
-In the app: sidebar API key (optional if env is set) → **Analyze video** (upload or YouTube URL) or **Manual board** (no VideoDB).
+**Tabs inside the app**
+
+| Tab | What it demonstrates |
+| --- | --- |
+| **Tic-tac-toe coach** | `upload` → `index_visuals` → `get_scene_index` → parse `BOARD=` → **minimax** next move |
+| **Rock / paper / scissors** | Same visual index path with a **`GESTURE=`** line → simple **counter** suggestion |
+| **Visual moment search** | General scene index → **`search`** (`index_type=scene`) with your natural-language query |
+| **Quick stream URL** | `upload` → **`generate_stream()`** — fastest ingest / playback sanity check |
+
+Sidebar API key is optional if **`VIDEO_DB_API_KEY`** is already in the environment.
 
 ---
 
@@ -122,12 +131,17 @@ Live VideoDB upload/index is **not** run in CI (requires a real API key).
 | Path | Purpose |
 |------|--------|
 | `videodb_env.py` | Resolve **`VIDEO_DB_API_KEY`** / **`VIDEODB_API_KEY`**, optional `.env` load |
-| `gaming_coach/app.py` | Streamlit UI: video → VideoDB → board → minimax |
-| `gaming_coach/videodb_ttt.py` | Upload, `index_visuals`, poll `get_scene_index` |
-| `gaming_coach/ttt_logic.py` | Parse `BOARD=`, rules, minimax |
+| `gaming_coach/app.py` | Streamlit **AI lab** (all tabs) |
+| `gaming_coach/videodb_common.py` | Shared upload, integer time windows, index poll, scene search |
+| `gaming_coach/videodb_ttt.py` | Tic-tac-toe prompt + parse |
+| `gaming_coach/videodb_rps.py` | RPS prompt + parse |
+| `gaming_coach/videodb_moments.py` | Generic visual index + semantic search |
+| `gaming_coach/videodb_quick.py` | Upload + stream URL |
+| `gaming_coach/ttt_logic.py` | Board parse + minimax |
+| `gaming_coach/rps_logic.py` | Gesture parse + counter |
 | `videodb_streamlit/app.py` | Minimal `/user` + `/collection` check |
 | `scripts/start_with_cloudflare_tunnel.sh` | Streamlit + trycloudflare |
-| `tests/test_gaming_coach.py` | Unit tests |
+| `tests/` | Unit tests |
 
 ---
 
